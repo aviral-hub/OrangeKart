@@ -82,30 +82,31 @@
     .item-img img{width:100%;height:100%;object-fit:cover}
     .cond-pill{position:absolute;top:10px;left:10px;background:rgba(9,13,22,.82);backdrop-filter:blur(6px);color:var(--lime);font-size:.68rem;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid rgba(197,255,0,.35)}
     .sold-pill{position:absolute;inset:0;background:rgba(9,13,22,.72);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.2rem;color:var(--danger);letter-spacing:.1em}
+    .wish-btn{
+      position:absolute;top:10px;right:10px;z-index:4;width:34px;height:34px;border-radius:50%;
+      background:rgba(9,13,22,.82);backdrop-filter:blur(6px);border:1px solid var(--border);color:var(--muted);
+      display:flex;align-items:center;justify-content:center;font-size:1rem;cursor:pointer;transition:transform .16s var(--ease);
+    }
+    .wish-btn:active{transform:scale(.86)}
+    .wish-btn.saved{color:#fb7185;border-color:rgba(251,113,133,.55);background:rgba(251,113,133,.16)}
+    .drop-pill{
+      position:absolute;bottom:10px;left:10px;z-index:4;background:var(--lime);color:#090d16;
+      font-size:.68rem;font-weight:800;padding:3px 9px;border-radius:999px;box-shadow:0 4px 12px rgba(197,255,0,.3);
+    }
     .item-body{padding:14px;display:grid;gap:6px;flex:1}
     .price{font-size:1.25rem;font-weight:800;color:var(--lime)}
     .item-title{font-weight:700;font-size:.96rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
     .item-foot{display:flex;justify-content:space-between;align-items:center;padding-top:8px;margin-top:auto;border-top:1px solid var(--border);font-size:.76rem;color:var(--muted)}
 
     /* Photo Upload Preview */
-    .photo-drop{
-      border:1px dashed var(--border);border-radius:12px;padding:12px;
-      background:var(--surface-2);text-align:center;
-    }
+    .photo-drop{border:1px dashed var(--border);border-radius:12px;padding:12px;background:var(--surface-2);text-align:center}
     #photoPreview{width:100%;max-height:180px;object-fit:cover;border-radius:10px;margin-top:8px}
 
     /* 5-Star Rating & Safe Meetup Box */
     .star-row{display:flex;gap:6px;margin:6px 0 8px}
-    .star-btn{
-      background:var(--surface-2);border:1px solid var(--border);border-radius:8px;
-      font-size:1.2rem;padding:5px 10px;cursor:pointer;color:var(--muted);
-      transition:transform .14s var(--ease),color .15s;
-    }
+    .star-btn{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:1.2rem;padding:5px 10px;cursor:pointer;color:var(--muted);transition:transform .14s var(--ease)}
     .star-btn.lit{color:#fbbf24;border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.1)}
-    .safe-box{
-      background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.25);
-      border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:.82rem;
-    }
+    .safe-box{background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.25);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:.82rem}
     .safe-spots{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
     .spot-pill{background:var(--surface-2);border:1px solid var(--border);color:var(--text);font-size:.72rem;padding:3px 8px;border-radius:999px}
     .safe-check{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:pointer;color:var(--muted)}
@@ -180,6 +181,7 @@
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn lime sm" onclick="openSellModal()">+ Post Free Ad</button>
+        <button id="savedTabBtn" class="btn sec sm" onclick="openCategory('SAVED')">❤️ Saved (0)</button>
         <button id="myAdsBtn" class="btn sec sm hidden" onclick="openCategory('MY_ADS')">My Ads &amp; Inbox</button>
       </div>
     </section>
@@ -277,7 +279,7 @@
   <!-- MOBILE BOTTOM NAV -->
   <nav class="mobile-nav">
     <button class="m-btn active" onclick="openCategory('All')"><span>🏠</span>Home</button>
-    <button class="m-btn" onclick="openCategory('Mobiles & Tech')"><span>📱</span>Tech</button>
+    <button class="m-btn" onclick="openCategory('SAVED')"><span>❤️</span>Saved</button>
     <button class="m-btn" onclick="openSellModal()"><span>➕</span>Sell</button>
     <button class="m-btn" onclick="user ? openCategory('MY_ADS') : openAuthModal()"><span>👤</span>Account</button>
   </nav>
@@ -303,6 +305,7 @@
     ];
 
     let user = JSON.parse(localStorage.getItem("ok_ngp_user") || "null");
+    let wishlist = JSON.parse(localStorage.getItem("ok_ngp_wishlist") || "{}");
     let listings = [];
     let activeCat = "All";
     let uploadedBase64 = "";
@@ -338,8 +341,46 @@
       const p = await Notification.requestPermission();
       if (p === "granted"){
         $("notifBtn").textContent = "🔔 On";
-        notify("Alerts Enabled", "You'll get notified about new Nagpur deals & buyer inquiries.", true);
+        notify("Alerts Enabled", "You'll get notified about price drops & buyer inquiries.", true);
       }
+    }
+
+    // --- WISHLIST & PRICE-DROP ALERTS ---
+    function saveWishlist(){
+      localStorage.setItem("ok_ngp_wishlist", JSON.stringify(wishlist));
+      updateSavedCount();
+    }
+    function updateSavedCount(){
+      const count = Object.keys(wishlist).length;
+      if ($("savedTabBtn")) $("savedTabBtn").textContent = `❤️ Saved (${count})`;
+    }
+    function toggleWishlist(e, id){
+      e.stopPropagation();
+      const it = listings.find(x => x.listingId === id); if (!it) return;
+      if (wishlist[id]){
+        delete wishlist[id];
+        notify("Removed", `"${it.title}" removed from Saved.`);
+      } else {
+        wishlist[id] = { savedPrice: Number(it.price), title: it.title, notifiedDrop: false };
+        notify("Saved ❤️", `Watching "${it.title}" for price drops.`);
+      }
+      saveWishlist();
+      renderListings();
+    }
+    function checkPriceDrops(){
+      let changed = false;
+      listings.forEach(it => {
+        const saved = wishlist[it.listingId];
+        if (!saved) return;
+        const cur = Number(it.price);
+        if (cur < saved.savedPrice && !saved.notifiedDrop){
+          const diff = saved.savedPrice - cur;
+          saved.notifiedDrop = true;
+          changed = true;
+          notify("📉 Price Drop Alert!", `${it.title} dropped by ₹${diff.toLocaleString("en-IN")} (now ₹${cur.toLocaleString("en-IN")})`, true);
+        }
+      });
+      if (changed) saveWishlist();
     }
 
     function initUI(){
@@ -356,6 +397,7 @@
 
       if ("Notification" in window && Notification.permission === "granted") $("notifBtn").textContent = "🔔 On";
       updateAuthUI();
+      updateSavedCount();
       loadListings();
     }
 
@@ -380,6 +422,11 @@
         $("pageDesc").textContent = "Mark items as Sold or reply to Nagpur buyers.";
         $("inquiriesBox").classList.remove("hidden");
         loadInquiries();
+      } else if (key === "SAVED"){
+        $("pageEyebrow").textContent = "Saved Wishlist · Price-Drop Watch";
+        $("pageTitle").textContent = "❤️ Your Saved Deals";
+        $("pageDesc").textContent = "Items you hearted in Nagpur. You'll get alerted automatically if a seller drops the price.";
+        $("inquiriesBox").classList.add("hidden");
       } else {
         const meta = CATEGORIES.find(c => c.key === key) || CATEGORIES[0];
         $("pageEyebrow").textContent = "Category Page · Nagpur";
@@ -398,7 +445,11 @@
     async function loadListings(){
       try {
         const res = await fetch(`${API_URL}?action=getListings`).then(r => r.json());
-        if (res.status === "ok"){ listings = res.listings || []; renderListings(); }
+        if (res.status === "ok"){
+          listings = res.listings || [];
+          checkPriceDrops();
+          renderListings();
+        }
       } catch(e){ renderListings(); }
     }
 
@@ -424,6 +475,7 @@
 
       let arr = listings.filter(it => {
         if (activeCat === "MY_ADS") return user && it.sellerEmail.toLowerCase() === user.email.toLowerCase();
+        if (activeCat === "SAVED") return Boolean(wishlist[it.listingId]);
         if (activeCat !== "All" && it.category !== activeCat) return false;
         if (loc !== "All Nagpur" && it.locality !== loc) return false;
         if (q && !`${it.title} ${it.description} ${it.locality} ${it.category}`.toLowerCase().includes(q)) return false;
@@ -439,11 +491,17 @@
         const icon = (CATEGORIES.find(c => c.key === it.category) || {}).icon || "📦";
         const isOwner = user && it.sellerEmail.toLowerCase() === user.email.toLowerCase();
         const starTag = it.sellerReviews ? ` · ★${it.sellerRating}` : "";
+        const isSaved = Boolean(wishlist[it.listingId]);
+        const savedEntry = wishlist[it.listingId];
+        const dropAmt = savedEntry && it.price < savedEntry.savedPrice ? savedEntry.savedPrice - it.price : 0;
+
         return `
           <article class="item-card" onclick="openDetail('${it.listingId}')">
             <div class="item-img">
               ${it.imageUrl ? `<img src="${it.imageUrl}" alt="${it.title}" loading="lazy" referrerpolicy="no-referrer" />` : `<span>${icon}</span>`}
               <span class="cond-pill">${it.condition}</span>
+              <button class="wish-btn ${isSaved?"saved":""}" onclick="toggleWishlist(event,'${it.listingId}')" title="Save to Wishlist">${isSaved?"❤️":"🤍"}</button>
+              ${dropAmt > 0 ? `<span class="drop-pill">↓ ₹${dropAmt.toLocaleString("en-IN")} Drop</span>` : ""}
               ${it.status === "SOLD" ? `<div class="sold-pill">SOLD</div>` : ""}
             </div>
             <div class="item-body">
@@ -553,7 +611,6 @@
       notify("Inquiry Sent", `Message delivered to ${it.sellerName}!`, true);
     }
 
-    // --- PHOTO COMPRESSOR (Sends clean JPEG to Drive via Apps Script) ---
     function preparePhoto(input){
       const file = input.files && input.files[0]; if (!file) return;
       $("photoStatus").textContent = "Optimizing photo...";
@@ -630,20 +687,24 @@
     }
     async function doRegister(e){
       e.preventDefault();
+      $("rgMsg").textContent = "Creating account...";
       const out = await postApi({
         action:"register", name:$("rgName").value.trim(), email:$("rgEmail").value.trim(),
         phone:$("rgPhone").value.trim(), locality:$("rgLocality").value, password:$("rgPass").value
       });
       if (out.status === "ok"){
         user = out.user; localStorage.setItem("ok_ngp_user", JSON.stringify(user));
+        $("rgMsg").textContent = "";
         closeModal("authModal"); updateAuthUI(); notify("Welcome to OrangeKart!", `Signed in from ${user.locality}.`);
       } else $("rgMsg").textContent = out.message || "Failed";
     }
     async function doLogin(e){
       e.preventDefault();
+      $("liMsg").textContent = "Signing in...";
       const out = await postApi({ action:"login", email:$("liEmail").value.trim(), password:$("liPass").value });
       if (out.status === "ok"){
         user = out.user; localStorage.setItem("ok_ngp_user", JSON.stringify(user));
+        $("liMsg").textContent = "";
         closeModal("authModal"); updateAuthUI(); notify("Welcome Back!", `Logged in as ${user.name}.`);
       } else $("liMsg").textContent = out.message || "Failed";
     }
