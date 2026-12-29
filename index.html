@@ -64,7 +64,7 @@
     .meta{color:var(--cyan);font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
     .field-lbl{display:block;font-size:.82rem;color:var(--muted);font-weight:600;margin-bottom:6px}
 
-    /* Category Pills (Comfortable Touch Targets) */
+    /* Category Pills */
     .cat-strip{display:flex;gap:10px;overflow-x:auto;padding:16px 0;scrollbar-width:none;margin-bottom:14px}
     .cat-strip::-webkit-scrollbar{display:none}
     .cat-tab{
@@ -108,13 +108,18 @@
     .item-img img{width:100%;height:100%;object-fit:cover}
     .cond-pill{position:absolute;top:12px;left:12px;background:rgba(9,13,22,.86);backdrop-filter:blur(6px);color:var(--lime);font-size:.74rem;font-weight:700;padding:5px 11px;border-radius:999px;border:1px solid rgba(197,255,0,.35)}
     .sold-pill{position:absolute;inset:0;background:rgba(9,13,22,.74);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.35rem;color:var(--danger);letter-spacing:.12em}
-    .wish-btn{
-      position:absolute;top:12px;right:12px;z-index:4;width:42px;height:42px;border-radius:50%;
-      background:rgba(9,13,22,.84);backdrop-filter:blur(6px);border:1px solid var(--border);color:var(--muted);
-      display:flex;align-items:center;justify-content:center;font-size:1.15rem;cursor:pointer;transition:transform .16s var(--ease);
+
+    .card-icon-btn{
+      position:absolute;top:12px;z-index:4;width:42px;height:42px;border-radius:50%;
+      background:rgba(9,13,22,.84);backdrop-filter:blur(6px);border:1px solid var(--border);color:var(--text);
+      display:flex;align-items:center;justify-content:center;font-size:1.1rem;cursor:pointer;transition:transform .16s var(--ease);
     }
-    .wish-btn:active{transform:scale(.86)}
+    .card-icon-btn:active{transform:scale(.86)}
+    .wish-btn{right:12px}
     .wish-btn.saved{color:#fb7185;border-color:rgba(251,113,133,.55);background:rgba(251,113,133,.2)}
+    .share-btn{right:62px}
+    .share-btn:hover{border-color:rgba(56,189,248,.6);color:var(--cyan)}
+
     .drop-pill{position:absolute;bottom:12px;left:12px;z-index:4;background:var(--lime);color:#090d16;font-size:.74rem;font-weight:800;padding:5px 11px;border-radius:999px}
     .dist-pill{position:absolute;bottom:12px;right:12px;z-index:4;background:rgba(9,13,22,.86);color:var(--cyan);font-size:.74rem;font-weight:700;padding:5px 10px;border-radius:999px;border:1px solid rgba(56,189,248,.35)}
 
@@ -131,7 +136,7 @@
     }
     .avatar-lg{width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--surface-2);border:2px solid var(--orange);display:flex;align-items:center;justify-content:center;font-size:1.6rem;flex-shrink:0;overflow:hidden}
 
-    /* Photo Dropzone (Camera + Gallery) */
+    /* Photo Dropzone */
     .photo-drop{border:2px dashed var(--border);border-radius:16px;padding:16px;background:var(--surface-2);text-align:center}
     #photoPreview,#profPhotoPreview{width:100%;max-height:210px;object-fit:cover;border-radius:12px;margin-top:12px}
 
@@ -145,7 +150,7 @@
     .safe-check{display:flex;align-items:center;gap:10px;margin-bottom:9px;cursor:pointer;color:var(--muted)}
     .safe-check input{width:18px;height:18px;min-height:18px;accent-color:var(--lime);flex-shrink:0}
 
-    /* Responsive Bottom-Sheet Modals (Mobile-First) */
+    /* Responsive Bottom-Sheet Modals */
     .modal-bg{position:fixed;inset:0;z-index:70;background:rgba(4,7,14,.78);backdrop-filter:blur(7px);display:flex;align-items:center;justify-content:center;padding:16px}
     .modal{background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:24px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto}
     .sheet-handle{display:none;width:44px;height:5px;border-radius:999px;background:var(--border);margin:0 auto 14px}
@@ -218,7 +223,7 @@
       <div>
         <div class="meta" id="pageEyebrow">Hyper-Local · Nagpur, Maharashtra</div>
         <h1 id="pageTitle">All Nagpur Deals</h1>
-        <p class="muted" id="pageDesc">Buy, sell &amp; edit ads seamlessly across Nagpur — direct Sheet sync.</p>
+        <p class="muted" id="pageDesc">Buy, sell &amp; share verified deals across Nagpur — direct Sheet sync.</p>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;">
         <button class="btn lime sm" onclick="openSellModal()">+ Post Free Ad</button>
@@ -228,7 +233,7 @@
       </div>
     </section>
 
-    <!-- PROFILE CUSTOMIZATION CARD (Visible on My Ads & Profile page) -->
+    <!-- PROFILE CUSTOMIZATION CARD -->
     <section id="profileBox" class="profile-card hidden"></section>
 
     <!-- SPACIOUS FILTERS -->
@@ -303,7 +308,7 @@
     </div>
   </div>
 
-  <!-- POST / EDIT AD MODAL (DIRECT SHEET PHOTO UPLOAD) -->
+  <!-- POST / EDIT AD MODAL -->
   <div id="sellModal" class="modal-bg hidden" onclick="if(event.target===this)closeModal('sellModal')">
     <div class="modal">
       <div class="sheet-handle"></div>
@@ -431,6 +436,7 @@
     let listings = [];
     let activeCat = "All";
     let selectedStars = 5;
+    let deepLinkHandled = false;
 
     // Ad Create/Edit State
     let editingId = null;
@@ -440,6 +446,51 @@
 
     // Map State
     let mapInstance = null, currentTileLayer = null, mapStyle = "dark", mapMarkers = [], userPos = null, mapVisible = false;
+
+    // --- 1-TAP SHARE & DEEP-LINKING (?deal=listingId) ---
+    function getDealUrl(id) {
+      return `${window.location.origin}${window.location.pathname}?deal=${encodeURIComponent(id)}`;
+    }
+
+    async function shareDeal(e, id) {
+      if (e) e.stopPropagation();
+      const it = listings.find(x => x.listingId === id);
+      if (!it) return;
+
+      const url = getDealUrl(id);
+      const priceTxt = `₹${Number(it.price).toLocaleString("en-IN")}`;
+      const shareText = `🔥 ${it.title} — ${priceTxt} in ${it.locality}, Nagpur on OrangeKart!`;
+
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: `${it.title} · OrangeKart Nagpur`, text: shareText, url });
+          return;
+        } catch (err) {
+          if (err.name === "AbortError") return;
+        }
+      }
+
+      try {
+        await navigator.clipboard.writeText(`${shareText}\n${url}`);
+        notify("Link Copied! 🔗", "Paste it on WhatsApp or anywhere to share this exact deal.");
+      } catch (err) {
+        prompt("Copy this deal link:", url);
+      }
+    }
+
+    function checkDeepLink() {
+      if (deepLinkHandled) return;
+      const dealId = new URLSearchParams(window.location.search).get("deal");
+      if (!dealId) return;
+      deepLinkHandled = true;
+      const exists = listings.some(x => x.listingId === dealId);
+      if (exists) {
+        openDetail(dealId);
+      } else {
+        notify("Deal Unavailable", "This shared listing may have been sold or removed.");
+        history.replaceState(null, "", window.location.pathname);
+      }
+    }
 
     // --- ADAPTIVE DIRECT-TO-SHEET IMAGE COMPRESSOR (Always <= 46,000 chars) ---
     function compressForSheet(file, maxChars = 46000, startWidth = 620) {
@@ -704,7 +755,12 @@
     async function loadListings(){
       try {
         const res = await fetch(`${API_URL}?action=getListings`).then(r => r.json());
-        if (res.status === "ok"){ listings = res.listings || []; checkPriceDrops(); renderListings(); }
+        if (res.status === "ok"){
+          listings = res.listings || [];
+          checkPriceDrops();
+          renderListings();
+          checkDeepLink();
+        }
       } catch(e){ renderListings(); }
     }
     async function loadInquiries(){
@@ -762,7 +818,8 @@
             <div class="item-img">
               ${it.imageUrl ? `<img src="${it.imageUrl}" alt="${it.title}" loading="lazy" />` : `<span>${icon}</span>`}
               <span class="cond-pill">${it.condition}</span>
-              <button class="wish-btn ${isSaved?"saved":""}" onclick="toggleWishlist(event,'${it.listingId}')" title="Save">${isSaved?"❤️":"🤍"}</button>
+              <button class="card-icon-btn share-btn" onclick="shareDeal(event,'${it.listingId}')" title="Share Deal">📤</button>
+              <button class="card-icon-btn wish-btn ${isSaved?"saved":""}" onclick="toggleWishlist(event,'${it.listingId}')" title="Save">${isSaved?"❤️":"🤍"}</button>
               ${dropAmt > 0 ? `<span class="drop-pill">↓ ₹${dropAmt.toLocaleString("en-IN")} Drop</span>` : ""}
               ${dist !== null ? `<span class="dist-pill">${dist.toFixed(1)} km</span>` : ""}
               ${it.status === "SOLD" ? `<div class="sold-pill">SOLD</div>` : ""}
@@ -910,7 +967,7 @@
       } else notify("Error", out.message || "Update failed.");
     }
 
-    // --- DETAIL MODAL + RATINGS + SAFE MEETUP ---
+    // --- DETAIL MODAL + SHARE + RATINGS + SAFE MEETUP ---
     function pickStars(n){
       selectedStars = n;
       document.querySelectorAll("#starPicker .star-btn").forEach((btn, idx) => btn.classList.toggle("lit", idx < n));
@@ -919,6 +976,8 @@
     function openDetail(id){
       const it = listings.find(x => x.listingId === id); if (!it) return;
       selectedStars = 5;
+      history.replaceState(null, "", getDealUrl(id));
+
       const waPhone = (it.sellerPhone || "").replace(/\D/g, "");
       const dist = getItemDistance(it);
       const isOwner = user && it.sellerEmail.toLowerCase() === user.email.toLowerCase();
@@ -930,7 +989,10 @@
         <div class="sheet-handle"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
           <span class="meta" style="margin:0;">${it.category} · 📍 ${it.locality}${dist !== null ? ` (${dist.toFixed(1)} km)` : ""}</span>
-          <button class="btn sec sm" onclick="closeModal('detailModal')">✕</button>
+          <div style="display:flex;gap:6px;">
+            <button class="btn sec sm" onclick="shareDeal(event,'${it.listingId}')">📤 Share</button>
+            <button class="btn sec sm" onclick="closeModal('detailModal')">✕</button>
+          </div>
         </div>
         ${it.imageUrl ? `<img src="${it.imageUrl}" style="width:100%;max-height:260px;object-fit:cover;border-radius:14px;margin-bottom:14px;" />` : ""}
         <div class="price" style="font-size:1.55rem;">₹${Number(it.price).toLocaleString("en-IN")}</div>
@@ -944,9 +1006,10 @@
           <div>${ratingBadge}</div>
         </div>
 
-        <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin-bottom:16px;">
-          <a class="btn lime" target="_blank" href="https://wa.me/91${waPhone}?text=${encodeURIComponent('Hi, is ' + it.title + ' on OrangeKart Nagpur still available?')}">💬 WhatsApp</a>
+        <div style="display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;margin-bottom:16px;">
+          <a class="btn lime" target="_blank" href="https://wa.me/91${waPhone}?text=${encodeURIComponent('Hi, is ' + it.title + ' on OrangeKart Nagpur still available? ' + getDealUrl(it.listingId))}">💬 WhatsApp</a>
           <a class="btn sec" href="tel:${waPhone}">📞 Call</a>
+          <button class="btn sec" onclick="shareDeal(event,'${it.listingId}')">🔗 Share</button>
         </div>
 
         <div class="safe-box">
@@ -1004,9 +1067,14 @@
       notify("Inquiry Sent", `Message delivered to ${it.sellerName}!`, true);
     }
 
-    // --- AUTH ---
+    // --- AUTH & MODALS ---
     function openAuthModal(){ $("authModal").classList.remove("hidden"); }
-    function closeModal(id){ $(id).classList.add("hidden"); }
+    function closeModal(id){
+      $(id).classList.add("hidden");
+      if (id === "detailModal" && window.location.search.includes("deal=")) {
+        history.replaceState(null, "", window.location.pathname);
+      }
+    }
     function switchAuth(m){
       $("loginForm").classList.toggle("hidden", m!=="login");
       $("regForm").classList.toggle("hidden", m!=="register");
