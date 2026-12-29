@@ -38,7 +38,7 @@
     .brand span{color:var(--orange)}
     .search-bar{flex:1;min-width:240px;max-width:460px}
 
-    /* Generous Mobile-Friendly Inputs & Buttons (No iOS Zoom) */
+    /* Generous Mobile-Friendly Inputs & Buttons */
     input,select,textarea{
       width:100%;background:rgba(9,13,22,.88);color:var(--text);
       border:1px solid var(--border);border-radius:14px;
@@ -223,7 +223,7 @@
       <div>
         <div class="meta" id="pageEyebrow">Hyper-Local · Nagpur, Maharashtra</div>
         <h1 id="pageTitle">All Nagpur Deals</h1>
-        <p class="muted" id="pageDesc">Buy, sell &amp; share verified deals across Nagpur — direct Sheet sync.</p>
+        <p class="muted" id="pageDesc">Buy, sell &amp; share verified deals across Nagpur — direct Sheet sync + ImgBB CDN.</p>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;">
         <button class="btn lime sm" onclick="openSellModal()">+ Post Free Ad</button>
@@ -344,10 +344,10 @@
         </div>
 
         <div class="photo-drop">
-          <div class="meta" style="margin-bottom:8px;">📸 Photo (Saved Directly to Sheet)</div>
+          <div class="meta" style="margin-bottom:8px;">📸 Photo (Uploaded to ImgBB CDN · Link in Sheet)</div>
           <input id="adPhotoFile" type="file" accept="image/*" onchange="prepareAdPhoto(this)" />
           <img id="photoPreview" class="hidden" alt="Preview" />
-          <div style="display:flex;justify-content:center;gap:8px;margin-top:8px;align-items:center;">
+          <div style="display:flex;justify-content:center;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
             <span id="photoStatus" class="muted" style="font-size:.8rem;">Take a photo or choose from gallery</span>
             <button id="removePhotoBtn" type="button" class="btn del sm hidden" onclick="clearAdPhoto()">Remove</button>
           </div>
@@ -376,7 +376,7 @@
         <div><label class="field-lbl">WhatsApp / Phone</label><input id="prPhone" type="tel" required /></div>
         <div><label class="field-lbl">Default Nagpur Locality</label><select id="prLocality"></select></div>
         <div class="photo-drop">
-          <div class="meta">Profile Photo (Direct Sheet Sync)</div>
+          <div class="meta">Profile Photo (ImgBB CDN Sync)</div>
           <input id="profPhotoFile" type="file" accept="image/*" onchange="prepareProfilePhoto(this)" />
           <img id="profPhotoPreview" class="hidden" alt="Avatar Preview" />
           <div id="profPhotoStatus" class="muted" style="font-size:.8rem;margin-top:6px;">Optional profile picture</div>
@@ -403,6 +403,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbzazZEjLcGii88Dy_LlB4Pw8QtzyW2dlo41-NewTyuwHNXTG57H-E-6JK_E1qaNDY6C/exec";
+    const IMGBB_API_KEY = "7d5c94a8471001f05be9d71bf040acfa";
     const CARTO_KEY = "cb1_5x71_1_105d663ee7003ea195d01083";
     const MAP_TILES = {
       dark: `https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_KEY}`,
@@ -440,107 +441,46 @@
 
     // Ad Create/Edit State
     let editingId = null;
-    let uploadedBase64 = "";
+    let uploadedImgUrl = "";
     let imageChanged = false;
-    let profAvatarBase64 = undefined;
+    let profAvatarUrl = undefined;
 
     // Map State
     let mapInstance = null, currentTileLayer = null, mapStyle = "dark", mapMarkers = [], userPos = null, mapVisible = false;
 
-    // --- 1-TAP SHARE & DEEP-LINKING (?deal=listingId) ---
-    function getDealUrl(id) {
-      return `${window.location.origin}${window.location.pathname}?deal=${encodeURIComponent(id)}`;
-    }
-
-    async function shareDeal(e, id) {
-      if (e) e.stopPropagation();
-      const it = listings.find(x => x.listingId === id);
-      if (!it) return;
-
-      const url = getDealUrl(id);
-      const priceTxt = `₹${Number(it.price).toLocaleString("en-IN")}`;
-      const shareText = `🔥 ${it.title} — ${priceTxt} in ${it.locality}, Nagpur on OrangeKart!`;
-
-      if (navigator.share) {
-        try {
-          await navigator.share({ title: `${it.title} · OrangeKart Nagpur`, text: shareText, url });
-          return;
-        } catch (err) {
-          if (err.name === "AbortError") return;
-        }
+    // --- IMGBB CDN PHOTO UPLOAD ---
+    async function uploadToImgBB(file){
+      const form = new FormData();
+      form.append("image", file);
+      const res = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, { method:"POST", body:form });
+      const data = await res.json();
+      if (!data.success || !data.data || !data.data.url){
+        throw new Error((data.error && data.error.message) || "ImgBB upload failed");
       }
-
-      try {
-        await navigator.clipboard.writeText(`${shareText}\n${url}`);
-        notify("Link Copied! 🔗", "Paste it on WhatsApp or anywhere to share this exact deal.");
-      } catch (err) {
-        prompt("Copy this deal link:", url);
-      }
+      return data.data.display_url || data.data.url;
     }
 
-    function checkDeepLink() {
-      if (deepLinkHandled) return;
-      const dealId = new URLSearchParams(window.location.search).get("deal");
-      if (!dealId) return;
-      deepLinkHandled = true;
-      const exists = listings.some(x => x.listingId === dealId);
-      if (exists) {
-        openDetail(dealId);
-      } else {
-        notify("Deal Unavailable", "This shared listing may have been sold or removed.");
-        history.replaceState(null, "", window.location.pathname);
-      }
-    }
-
-    // --- ADAPTIVE DIRECT-TO-SHEET IMAGE COMPRESSOR (Always <= 46,000 chars) ---
-    function compressForSheet(file, maxChars = 46000, startWidth = 620) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error("Could not read image"));
-        reader.onload = ev => {
-          const img = new Image();
-          img.onerror = () => reject(new Error("Invalid image file"));
-          img.onload = () => {
-            let maxW = startWidth;
-            let quality = 0.72;
-            let dataUrl = "";
-
-            for (let attempt = 0; attempt < 9; attempt++) {
-              const scale = Math.min(1, maxW / img.width);
-              const canvas = document.createElement("canvas");
-              canvas.width = Math.max(120, Math.round(img.width * scale));
-              canvas.height = Math.max(90, Math.round(img.height * scale));
-              canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-              dataUrl = canvas.toDataURL("image/jpeg", quality);
-              if (dataUrl.length <= maxChars) return resolve(dataUrl);
-              quality -= 0.1;
-              if (quality < 0.35) { quality = 0.55; maxW = Math.round(maxW * 0.78); }
-            }
-            resolve(dataUrl.slice(0, maxChars));
-          };
-          img.src = ev.target.result;
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    async function prepareAdPhoto(input) {
+    async function prepareAdPhoto(input){
       const file = input.files && input.files[0]; if (!file) return;
-      $("photoStatus").textContent = "Optimizing for instant Sheet sync...";
+      $("publishBtn").disabled = true;
+      $("photoStatus").textContent = "Uploading photo to ImgBB CDN...";
       try {
-        uploadedBase64 = await compressForSheet(file, 46000, 620);
+        uploadedImgUrl = await uploadToImgBB(file);
         imageChanged = true;
-        $("photoPreview").src = uploadedBase64;
+        $("photoPreview").src = uploadedImgUrl;
         $("photoPreview").classList.remove("hidden");
         $("removePhotoBtn").classList.remove("hidden");
-        $("photoStatus").textContent = `✓ Ready (${Math.round(uploadedBase64.length / 1024)} KB · saves directly in Sheet)`;
-      } catch (err) {
-        $("photoStatus").textContent = "Could not process photo. Try another image.";
+        $("photoStatus").textContent = "✓ Uploaded to CDN — ready to save to Sheet";
+      } catch(err){
+        uploadedImgUrl = "";
+        $("photoStatus").textContent = `Upload failed: ${err.message}`;
+      } finally {
+        $("publishBtn").disabled = false;
       }
     }
 
-    function clearAdPhoto() {
-      uploadedBase64 = "";
+    function clearAdPhoto(){
+      uploadedImgUrl = "";
       imageChanged = true;
       $("adPhotoFile").value = "";
       $("photoPreview").classList.add("hidden");
@@ -548,16 +488,55 @@
       $("photoStatus").textContent = "Photo removed — upload a new one or save without photo";
     }
 
-    async function prepareProfilePhoto(input) {
+    async function prepareProfilePhoto(input){
       const file = input.files && input.files[0]; if (!file) return;
-      $("profPhotoStatus").textContent = "Optimizing avatar...";
+      $("saveProfBtn").disabled = true;
+      $("profPhotoStatus").textContent = "Uploading avatar to ImgBB...";
       try {
-        profAvatarBase64 = await compressForSheet(file, 26000, 260);
-        $("profPhotoPreview").src = profAvatarBase64;
+        profAvatarUrl = await uploadToImgBB(file);
+        $("profPhotoPreview").src = profAvatarUrl;
         $("profPhotoPreview").classList.remove("hidden");
-        $("profPhotoStatus").textContent = "✓ Avatar ready for Sheet sync";
-      } catch (err) {
-        $("profPhotoStatus").textContent = "Failed to process image.";
+        $("profPhotoStatus").textContent = "✓ Avatar uploaded to CDN";
+      } catch(err){
+        profAvatarUrl = undefined;
+        $("profPhotoStatus").textContent = `Upload failed: ${err.message}`;
+      } finally {
+        $("saveProfBtn").disabled = false;
+      }
+    }
+
+    // --- 1-TAP SHARE & DEEP-LINKING (?deal=listingId) ---
+    function getDealUrl(id){
+      return `${window.location.origin}${window.location.pathname}?deal=${encodeURIComponent(id)}`;
+    }
+
+    async function shareDeal(e, id){
+      if (e) e.stopPropagation();
+      const it = listings.find(x => x.listingId === id); if (!it) return;
+      const url = getDealUrl(id);
+      const shareText = `🔥 ${it.title} — ₹${Number(it.price).toLocaleString("en-IN")} in ${it.locality}, Nagpur on OrangeKart!`;
+
+      if (navigator.share){
+        try { await navigator.share({ title:`${it.title} · OrangeKart Nagpur`, text:shareText, url }); return; }
+        catch(err){ if (err.name === "AbortError") return; }
+      }
+      try {
+        await navigator.clipboard.writeText(`${shareText}\n${url}`);
+        notify("Link Copied! 🔗", "Paste it on WhatsApp or anywhere to share this exact deal.");
+      } catch(err){
+        prompt("Copy this deal link:", url);
+      }
+    }
+
+    function checkDeepLink(){
+      if (deepLinkHandled) return;
+      const dealId = new URLSearchParams(window.location.search).get("deal");
+      if (!dealId) return;
+      deepLinkHandled = true;
+      if (listings.some(x => x.listingId === dealId)) openDetail(dealId);
+      else {
+        notify("Deal Unavailable", "This shared listing may have been sold or removed.");
+        history.replaceState(null, "", window.location.pathname);
       }
     }
 
@@ -755,12 +734,7 @@
     async function loadListings(){
       try {
         const res = await fetch(`${API_URL}?action=getListings`).then(r => r.json());
-        if (res.status === "ok"){
-          listings = res.listings || [];
-          checkPriceDrops();
-          renderListings();
-          checkDeepLink();
-        }
+        if (res.status === "ok"){ listings = res.listings || []; checkPriceDrops(); renderListings(); checkDeepLink(); }
       } catch(e){ renderListings(); }
     }
     async function loadInquiries(){
@@ -845,7 +819,7 @@
     // --- CREATE & EDIT AD ---
     function openSellModal(){
       if (!user) return openAuthModal();
-      editingId = null; uploadedBase64 = ""; imageChanged = false;
+      editingId = null; uploadedImgUrl = ""; imageChanged = false;
       $("sellModalTitle").textContent = "Post a Free Nagpur Ad";
       $("publishBtn").textContent = "Publish Listing Live";
       $("editStatusWrap").classList.add("hidden");
@@ -861,7 +835,7 @@
     function openEditModal(id){
       if (!user) return openAuthModal();
       const it = listings.find(x => x.listingId === id); if (!it) return;
-      editingId = id; uploadedBase64 = ""; imageChanged = false;
+      editingId = id; uploadedImgUrl = it.imageUrl || ""; imageChanged = false;
       $("sellModalTitle").textContent = "Edit Your Nagpur Ad";
       $("publishBtn").textContent = "Save Ad Changes";
       $("editStatusWrap").classList.remove("hidden");
@@ -890,8 +864,7 @@
     async function submitListing(e){
       e.preventDefault();
       if (!user){ closeModal("sellModal"); openAuthModal(); return; }
-      const btn = $("publishBtn");
-      btn.disabled = true;
+      const btn = $("publishBtn"); btn.disabled = true;
       btn.textContent = editingId ? "Saving changes..." : "Saving to Sheet...";
 
       const listing = {
@@ -901,7 +874,7 @@
         price: Number($("adPrice").value || 0), condition: $("adCondition").value,
         locality: $("adLocality").value, description: $("adDesc").value.trim(),
         status: editingId ? $("adStatus").value : "ACTIVE",
-        imageBase64: uploadedBase64,
+        imageUrl: uploadedImgUrl,
         imageChanged: imageChanged
       };
 
@@ -909,15 +882,11 @@
         const out = await postApi({ action: editingId ? "editListing" : "createListing", listing });
         if (out.status === "ok"){
           closeModal("sellModal");
-          notify(editingId ? "Ad Updated!" : "Ad Published!", `"${listing.title}" synced directly to Sheet.`, true);
+          notify(editingId ? "Ad Updated!" : "Ad Published!", `"${listing.title}" synced to Sheet.`, true);
           loadListings();
         } else notify("Error", out.message || "Could not save listing.");
-      } catch(err){
-        notify("Network Error", "Please try again.");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = editingId ? "Save Ad Changes" : "Publish Listing Live";
-      }
+      } catch(err){ notify("Network Error", "Please try again."); }
+      finally { btn.disabled = false; btn.textContent = editingId ? "Save Ad Changes" : "Publish Listing Live"; }
     }
 
     async function toggleSoldStatus(id){
@@ -938,26 +907,19 @@
     // --- PROFILE CUSTOMIZATION ---
     function openProfileModal(){
       if (!user) return openAuthModal();
-      profAvatarBase64 = undefined;
-      $("prName").value = user.name;
-      $("prPhone").value = user.phone;
-      $("prLocality").value = user.locality;
+      profAvatarUrl = undefined;
+      $("prName").value = user.name; $("prPhone").value = user.phone; $("prLocality").value = user.locality;
       $("profPhotoFile").value = "";
-      if (user.avatarUrl){
-        $("profPhotoPreview").src = user.avatarUrl;
-        $("profPhotoPreview").classList.remove("hidden");
-      } else $("profPhotoPreview").classList.add("hidden");
+      if (user.avatarUrl){ $("profPhotoPreview").src = user.avatarUrl; $("profPhotoPreview").classList.remove("hidden"); }
+      else $("profPhotoPreview").classList.add("hidden");
       $("profileModal").classList.remove("hidden");
     }
 
     async function saveProfile(e){
       e.preventDefault();
       const btn = $("saveProfBtn"); btn.disabled = true; btn.textContent = "Saving...";
-      const payload = {
-        action:"updateProfile", email:user.email,
-        name:$("prName").value.trim(), phone:$("prPhone").value.trim(), locality:$("prLocality").value
-      };
-      if (profAvatarBase64 !== undefined) payload.avatarUrl = profAvatarBase64;
+      const payload = { action:"updateProfile", email:user.email, name:$("prName").value.trim(), phone:$("prPhone").value.trim(), locality:$("prLocality").value };
+      if (profAvatarUrl !== undefined) payload.avatarUrl = profAvatarUrl;
       const out = await postApi(payload);
       btn.disabled = false; btn.textContent = "Save Profile Changes";
       if (out.status === "ok"){
@@ -1071,9 +1033,7 @@
     function openAuthModal(){ $("authModal").classList.remove("hidden"); }
     function closeModal(id){
       $(id).classList.add("hidden");
-      if (id === "detailModal" && window.location.search.includes("deal=")) {
-        history.replaceState(null, "", window.location.pathname);
-      }
+      if (id === "detailModal" && window.location.search.includes("deal=")) history.replaceState(null, "", window.location.pathname);
     }
     function switchAuth(m){
       $("loginForm").classList.toggle("hidden", m!=="login");
