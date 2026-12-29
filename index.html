@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-title" content="OrangeKart" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
+  <!-- Leaflet Map CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <title>OrangeKart · Nagpur Local Marketplace</title>
   <style>
     :root {
@@ -64,8 +66,17 @@
     .cat-hero h1{font-size:clamp(1.35rem,3vw,1.9rem);letter-spacing:-.02em}
 
     /* Filter Toolbar */
-    .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
-    .toolbar select{width:auto;min-width:155px;padding:8px 12px;font-size:.84rem}
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+    .toolbar select{width:auto;min-width:145px;padding:8px 12px;font-size:.84rem}
+
+    /* Near Me Map Container */
+    #mapWrap{
+      border:1px solid var(--border);border-radius:18px;overflow:hidden;
+      margin-bottom:18px;background:var(--surface);
+    }
+    #nearMeMap{height:430px;width:100%;z-index:1}
+    .leaflet-popup-content-wrapper{background:#111827;color:#f8fafc;border:1px solid rgba(255,107,0,.45);border-radius:12px}
+    .leaflet-popup-tip{background:#111827}
 
     /* Listing Grid */
     .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
@@ -92,6 +103,10 @@
     .drop-pill{
       position:absolute;bottom:10px;left:10px;z-index:4;background:var(--lime);color:#090d16;
       font-size:.68rem;font-weight:800;padding:3px 9px;border-radius:999px;box-shadow:0 4px 12px rgba(197,255,0,.3);
+    }
+    .dist-pill{
+      position:absolute;bottom:10px;right:10px;z-index:4;background:rgba(9,13,22,.84);
+      color:var(--cyan);font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid rgba(56,189,248,.35);
     }
     .item-body{padding:14px;display:grid;gap:6px;flex:1}
     .price{font-size:1.25rem;font-weight:800;color:var(--lime)}
@@ -127,9 +142,9 @@
     .mobile-nav{
       display:none;position:fixed;bottom:0;left:0;right:0;z-index:50;
       background:rgba(9,13,22,.96);backdrop-filter:blur(16px);border-top:1px solid var(--border);
-      padding:7px 8px calc(7px + env(safe-area-inset-bottom));grid-template-columns:repeat(4,1fr);gap:4px;
+      padding:7px 8px calc(7px + env(safe-area-inset-bottom));grid-template-columns:repeat(5,1fr);gap:4px;
     }
-    .m-btn{background:transparent;border:none;color:var(--muted);font-size:.68rem;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:10px;cursor:pointer;font-weight:600}
+    .m-btn{background:transparent;border:none;color:var(--muted);font-size:.66rem;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:10px;cursor:pointer;font-weight:600}
     .m-btn span{font-size:1.1rem}
     .m-btn.active{color:var(--orange)}
 
@@ -181,21 +196,35 @@
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn lime sm" onclick="openSellModal()">+ Post Free Ad</button>
+        <button id="mapToggleBtn" class="btn sec sm" onclick="toggleMapView()">🗺️ Near Me Map</button>
         <button id="savedTabBtn" class="btn sec sm" onclick="openCategory('SAVED')">❤️ Saved (0)</button>
-        <button id="myAdsBtn" class="btn sec sm hidden" onclick="openCategory('MY_ADS')">My Ads &amp; Inbox</button>
+        <button id="myAdsBtn" class="btn sec sm hidden" onclick="openCategory('MY_ADS')">My Ads</button>
       </div>
     </section>
 
     <!-- FILTERS -->
     <div class="toolbar">
       <select id="localityFilter" onchange="renderListings()"></select>
+      <select id="radiusFilter" onchange="renderListings()">
+        <option value="0">Radius: Any Distance</option>
+        <option value="3">Within 3 km</option>
+        <option value="5">Within 5 km</option>
+        <option value="10">Within 10 km</option>
+      </select>
       <select id="sortFilter" onchange="renderListings()">
         <option value="newest">Sort: Newest First</option>
+        <option value="nearest">Sort: Nearest First</option>
         <option value="low">Price: Low to High</option>
         <option value="high">Price: High to Low</option>
       </select>
+      <button class="btn sec sm" onclick="locateMe()">📍 Locate Me</button>
       <span id="countLabel" class="muted" style="margin-left:auto;">0 listings</span>
     </div>
+
+    <!-- NEAR ME INTERACTIVE MAP -->
+    <section id="mapWrap" class="hidden">
+      <div id="nearMeMap"></div>
+    </section>
 
     <!-- LISTINGS GRID -->
     <section id="listingGrid" class="grid"></section>
@@ -279,20 +308,40 @@
   <!-- MOBILE BOTTOM NAV -->
   <nav class="mobile-nav">
     <button class="m-btn active" onclick="openCategory('All')"><span>🏠</span>Home</button>
-    <button class="m-btn" onclick="openCategory('SAVED')"><span>❤️</span>Saved</button>
+    <button class="m-btn" onclick="toggleMapView()"><span>🗺️</span>Near Me</button>
     <button class="m-btn" onclick="openSellModal()"><span>➕</span>Sell</button>
+    <button class="m-btn" onclick="openCategory('SAVED')"><span>❤️</span>Saved</button>
     <button class="m-btn" onclick="user ? openCategory('MY_ADS') : openAuthModal()"><span>👤</span>Account</button>
   </nav>
 
+  <!-- Leaflet Map JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbzazZEjLcGii88Dy_LlB4Pw8QtzyW2dlo41-NewTyuwHNXTG57H-E-6JK_E1qaNDY6C/exec";
     const $ = id => document.getElementById(id);
 
-    const NAGPUR_LOCALITIES = [
-      "All Nagpur", "Dharampeth", "Civil Lines", "Sitabuldi", "Sadar", "Ramdaspeth",
-      "Manish Nagar", "Besa", "Wardha Road", "MIHAN", "Hingna", "Trimurti Nagar",
-      "Pratap Nagar", "Narendra Nagar", "Manewada", "Khamla", "Shankar Nagar", "Koradi Road"
-    ];
+    // Accurate Nagpur Locality Coordinates [lat, lng]
+    const LOCALITY_COORDS = {
+      "Dharampeth":     [21.1426, 79.0628],
+      "Civil Lines":    [21.1539, 79.0715],
+      "Sitabuldi":      [21.1445, 79.0837],
+      "Sadar":          [21.1612, 79.0801],
+      "Ramdaspeth":     [21.1362, 79.0736],
+      "Manish Nagar":   [21.0897, 79.0772],
+      "Besa":           [21.0825, 79.0991],
+      "Wardha Road":    [21.1050, 79.0660],
+      "MIHAN":          [21.0558, 79.0352],
+      "Hingna":         [21.1011, 78.9958],
+      "Trimurti Nagar": [21.1165, 79.0401],
+      "Pratap Nagar":   [21.1194, 79.0525],
+      "Narendra Nagar": [21.1045, 79.0748],
+      "Manewada":       [21.1017, 79.1066],
+      "Khamla":         [21.1103, 79.0604],
+      "Shankar Nagar":  [21.1380, 79.0575],
+      "Koradi Road":    [21.2130, 79.0865]
+    };
+
+    const NAGPUR_LOCALITIES = ["All Nagpur", ...Object.keys(LOCALITY_COORDS)];
 
     const CATEGORIES = [
       { key:"All", icon:"🔥", title:"All Nagpur Deals", desc:"Verified peer-to-peer listings across every Nagpur neighborhood." },
@@ -311,6 +360,125 @@
     let uploadedBase64 = "";
     let selectedStars = 5;
 
+    // Map State
+    let mapInstance = null;
+    let mapMarkers = [];
+    let userPos = null; // { lat, lng }
+    let mapVisible = false;
+
+    // --- DRIVE IMAGE URL NORMALIZER + FALLBACK ---
+    function extractDriveId(url){
+      if (!url) return "";
+      const m1 = url.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+      if (m1) return m1[1];
+      const m2 = url.match(/[?&]id=([a-zA-Z0-9_-]{20,})/);
+      return m2 ? m2[1] : "";
+    }
+
+    function getCleanImgUrl(url){
+      if (!url) return "";
+      const id = extractDriveId(url);
+      if (id) return `https://lh3.googleusercontent.com/d/${id}=w1000`;
+      return url;
+    }
+
+    function handleImgError(imgEl, rawUrl){
+      const id = extractDriveId(rawUrl);
+      if (id && !imgEl.dataset.triedFallback){
+        imgEl.dataset.triedFallback = "1";
+        imgEl.src = `https://drive.google.com/thumbnail?id=${id}&sz=w1000`;
+      } else {
+        imgEl.style.display = "none";
+      }
+    }
+
+    // --- HAVERSINE DISTANCE (KM) ---
+    function calcKm(lat1, lon1, lat2, lon2){
+      const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getItemDistance(it){
+      if (!userPos) return null;
+      const coords = LOCALITY_COORDS[it.locality] || [21.1458, 79.0882];
+      return calcKm(userPos.lat, userPos.lng, coords[0], coords[1]);
+    }
+
+    // --- LEAFLET NEAR ME MAP ---
+    function toggleMapView(){
+      mapVisible = !mapVisible;
+      $("mapWrap").classList.toggle("hidden", !mapVisible);
+      $("mapToggleBtn").textContent = mapVisible ? "✕ Hide Map" : "🗺️ Near Me Map";
+      if (mapVisible){
+        initMap();
+        renderMapPins(getFilteredListings());
+        if (!userPos) locateMe();
+      }
+    }
+
+    function initMap(){
+      if (mapInstance){ setTimeout(() => mapInstance.invalidateSize(), 120); return; }
+      mapInstance = L.map("nearMeMap").setView([21.1458, 79.0882], 12);
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+        attribution: "&copy; OpenStreetMap &copy; CARTO",
+        maxZoom: 19
+      }).addTo(mapInstance);
+    }
+
+    function locateMe(){
+      if (!navigator.geolocation) return notify("GPS Unavailable", "Your browser doesn't support geolocation.");
+      notify("Locating...", "Finding Nagpur deals near your current position.");
+      navigator.geolocation.getCurrentPosition(pos => {
+        userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (mapInstance){
+          mapInstance.setView([userPos.lat, userPos.lng], 13);
+        }
+        notify("Location Locked 📍", "Showing distances from your location.");
+        renderListings();
+      }, () => {
+        notify("GPS Denied", "Allow location permission or pick a Nagpur locality from the dropdown.");
+      });
+    }
+
+    function renderMapPins(items){
+      if (!mapInstance) return;
+      mapMarkers.forEach(m => mapInstance.removeLayer(m));
+      mapMarkers = [];
+
+      if (userPos){
+        const me = L.circleMarker([userPos.lat, userPos.lng], {
+          radius: 9, fillColor: "#38bdf8", color: "#fff", weight: 2, fillOpacity: 0.95
+        }).addTo(mapInstance).bindPopup("<strong>📍 You are here</strong>");
+        mapMarkers.push(me);
+      }
+
+      items.forEach((it, idx) => {
+        const base = LOCALITY_COORDS[it.locality] || [21.1458, 79.0882];
+        // Slight deterministic jitter so multiple items in same locality don't stack identically
+        const lat = base[0] + ((idx % 5) - 2) * 0.0016;
+        const lng = base[1] + ((idx % 3) - 1) * 0.0016;
+        const dist = getItemDistance(it);
+        const cleanImg = getCleanImgUrl(it.imageUrl);
+
+        const pin = L.circleMarker([lat, lng], {
+          radius: 8, fillColor: "#ff6b00", color: "#c5ff00", weight: 2, fillOpacity: 0.9
+        }).addTo(mapInstance);
+
+        pin.bindPopup(`
+          <div style="min-width:170px;">
+            ${cleanImg ? `<img src="${cleanImg}" referrerpolicy="no-referrer" style="width:100%;height:88px;object-fit:cover;border-radius:8px;margin-bottom:6px;" />` : ""}
+            <div style="color:#c5ff00;font-weight:800;font-size:1rem;">₹${Number(it.price).toLocaleString("en-IN")}</div>
+            <div style="font-weight:700;font-size:.86rem;margin:2px 0;">${it.title}</div>
+            <div style="color:#94a3b8;font-size:.74rem;margin-bottom:8px;">📍 ${it.locality}${dist !== null ? ` · ${dist.toFixed(1)} km away` : ""}</div>
+            <button onclick="openDetail('${it.listingId}')" style="width:100%;background:#ff6b00;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">View Deal</button>
+          </div>
+        `);
+        mapMarkers.push(pin);
+      });
+    }
+
+    // --- SOUND + NOTIFICATIONS ---
     function playPing(){
       try{
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -346,37 +514,22 @@
     }
 
     // --- WISHLIST & PRICE-DROP ALERTS ---
-    function saveWishlist(){
-      localStorage.setItem("ok_ngp_wishlist", JSON.stringify(wishlist));
-      updateSavedCount();
-    }
-    function updateSavedCount(){
-      const count = Object.keys(wishlist).length;
-      if ($("savedTabBtn")) $("savedTabBtn").textContent = `❤️ Saved (${count})`;
-    }
+    function saveWishlist(){ localStorage.setItem("ok_ngp_wishlist", JSON.stringify(wishlist)); updateSavedCount(); }
+    function updateSavedCount(){ const c = Object.keys(wishlist).length; if ($("savedTabBtn")) $("savedTabBtn").textContent = `❤️ Saved (${c})`; }
     function toggleWishlist(e, id){
       e.stopPropagation();
       const it = listings.find(x => x.listingId === id); if (!it) return;
-      if (wishlist[id]){
-        delete wishlist[id];
-        notify("Removed", `"${it.title}" removed from Saved.`);
-      } else {
-        wishlist[id] = { savedPrice: Number(it.price), title: it.title, notifiedDrop: false };
-        notify("Saved ❤️", `Watching "${it.title}" for price drops.`);
-      }
-      saveWishlist();
-      renderListings();
+      if (wishlist[id]){ delete wishlist[id]; notify("Removed", `"${it.title}" removed from Saved.`); }
+      else { wishlist[id] = { savedPrice: Number(it.price), title: it.title, notifiedDrop: false }; notify("Saved ❤️", `Watching "${it.title}" for price drops.`); }
+      saveWishlist(); renderListings();
     }
     function checkPriceDrops(){
       let changed = false;
       listings.forEach(it => {
-        const saved = wishlist[it.listingId];
-        if (!saved) return;
+        const saved = wishlist[it.listingId]; if (!saved) return;
         const cur = Number(it.price);
         if (cur < saved.savedPrice && !saved.notifiedDrop){
-          const diff = saved.savedPrice - cur;
-          saved.notifiedDrop = true;
-          changed = true;
+          const diff = saved.savedPrice - cur; saved.notifiedDrop = true; changed = true;
           notify("📉 Price Drop Alert!", `${it.title} dropped by ₹${diff.toLocaleString("en-IN")} (now ₹${cur.toLocaleString("en-IN")})`, true);
         }
       });
@@ -445,11 +598,7 @@
     async function loadListings(){
       try {
         const res = await fetch(`${API_URL}?action=getListings`).then(r => r.json());
-        if (res.status === "ok"){
-          listings = res.listings || [];
-          checkPriceDrops();
-          renderListings();
-        }
+        if (res.status === "ok"){ listings = res.listings || []; checkPriceDrops(); renderListings(); }
       } catch(e){ renderListings(); }
     }
 
@@ -468,9 +617,10 @@
       } catch(e){}
     }
 
-    function renderListings(){
+    function getFilteredListings(){
       const q = $("searchInput").value.trim().toLowerCase();
       const loc = $("localityFilter").value;
+      const rad = Number($("radiusFilter").value || 0);
       const sort = $("sortFilter").value;
 
       let arr = listings.filter(it => {
@@ -478,14 +628,24 @@
         if (activeCat === "SAVED") return Boolean(wishlist[it.listingId]);
         if (activeCat !== "All" && it.category !== activeCat) return false;
         if (loc !== "All Nagpur" && it.locality !== loc) return false;
+        if (rad > 0 && userPos){
+          const d = getItemDistance(it);
+          if (d !== null && d > rad) return false;
+        }
         if (q && !`${it.title} ${it.description} ${it.locality} ${it.category}`.toLowerCase().includes(q)) return false;
         return true;
       });
 
       if (sort === "low") arr.sort((a,b) => a.price - b.price);
       if (sort === "high") arr.sort((a,b) => b.price - a.price);
+      if (sort === "nearest" && userPos) arr.sort((a,b) => (getItemDistance(a) ?? 999) - (getItemDistance(b) ?? 999));
+      return arr;
+    }
 
+    function renderListings(){
+      const arr = getFilteredListings();
       $("countLabel").textContent = `${arr.length} listing${arr.length===1?"":"s"}`;
+      if (mapVisible) renderMapPins(arr);
 
       $("listingGrid").innerHTML = arr.length ? arr.map(it => {
         const icon = (CATEGORIES.find(c => c.key === it.category) || {}).icon || "📦";
@@ -494,14 +654,17 @@
         const isSaved = Boolean(wishlist[it.listingId]);
         const savedEntry = wishlist[it.listingId];
         const dropAmt = savedEntry && it.price < savedEntry.savedPrice ? savedEntry.savedPrice - it.price : 0;
+        const dist = getItemDistance(it);
+        const cleanImg = getCleanImgUrl(it.imageUrl);
 
         return `
           <article class="item-card" onclick="openDetail('${it.listingId}')">
             <div class="item-img">
-              ${it.imageUrl ? `<img src="${it.imageUrl}" alt="${it.title}" loading="lazy" referrerpolicy="no-referrer" />` : `<span>${icon}</span>`}
+              ${cleanImg ? `<img src="${cleanImg}" alt="${it.title}" loading="lazy" referrerpolicy="no-referrer" onerror="handleImgError(this,'${it.imageUrl.replace(/'/g,"")}')" />` : `<span>${icon}</span>`}
               <span class="cond-pill">${it.condition}</span>
               <button class="wish-btn ${isSaved?"saved":""}" onclick="toggleWishlist(event,'${it.listingId}')" title="Save to Wishlist">${isSaved?"❤️":"🤍"}</button>
               ${dropAmt > 0 ? `<span class="drop-pill">↓ ₹${dropAmt.toLocaleString("en-IN")} Drop</span>` : ""}
+              ${dist !== null ? `<span class="dist-pill">${dist.toFixed(1)} km</span>` : ""}
               ${it.status === "SOLD" ? `<div class="sold-pill">SOLD</div>` : ""}
             </div>
             <div class="item-body">
@@ -515,7 +678,7 @@
               </div>
             </div>
           </article>`;
-      }).join("") : `<div style="grid-column:1/-1;text-align:center;padding:42px 16px;" class="muted">No deals in this section yet. Tap <strong>+ Post Free Ad</strong> to list the first one in Nagpur!</div>`;
+      }).join("") : `<div style="grid-column:1/-1;text-align:center;padding:42px 16px;" class="muted">No deals match your filter. Tap <strong>+ Post Free Ad</strong> to list one in Nagpur!</div>`;
     }
 
     function pickStars(n){
@@ -527,16 +690,18 @@
       const it = listings.find(x => x.listingId === id); if (!it) return;
       selectedStars = 5;
       const waPhone = (it.sellerPhone || "").replace(/\D/g, "");
+      const cleanImg = getCleanImgUrl(it.imageUrl);
+      const dist = getItemDistance(it);
       const ratingBadge = it.sellerReviews
         ? `<span style="color:#fbbf24;font-weight:700;">★ ${it.sellerRating}</span> <span class="muted">(${it.sellerReviews} review${it.sellerReviews===1?"":"s"})</span>`
         : `<span class="muted">New Seller · No ratings yet</span>`;
 
       $("detailContent").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span class="meta" style="margin:0;">${it.category} · 📍 ${it.locality}</span>
+          <span class="meta" style="margin:0;">${it.category} · 📍 ${it.locality}${dist !== null ? ` (${dist.toFixed(1)} km)` : ""}</span>
           <button class="btn sec sm" onclick="closeModal('detailModal')">✕</button>
         </div>
-        ${it.imageUrl ? `<img src="${it.imageUrl}" referrerpolicy="no-referrer" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px;margin-bottom:12px;" />` : ""}
+        ${cleanImg ? `<img src="${cleanImg}" referrerpolicy="no-referrer" onerror="handleImgError(this,'${it.imageUrl.replace(/'/g,"")}')" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px;margin-bottom:12px;" />` : ""}
         <div class="price" style="font-size:1.45rem;">₹${Number(it.price).toLocaleString("en-IN")}</div>
         <h2 style="margin:4px 0 8px;">${it.title}</h2>
         <p class="muted" style="margin-bottom:12px;">${it.description}</p>
@@ -594,8 +759,7 @@
       if (out.status === "ok"){
         $("rateComment").value = "";
         notify("Rating Submitted", `You rated ${it.sellerName} ${selectedStars}★`);
-        loadListings();
-        closeModal("detailModal");
+        loadListings(); closeModal("detailModal");
       } else notify("Rating Error", out.message || "Could not submit rating.");
     }
 
@@ -620,8 +784,7 @@
         img.onload = () => {
           const canvas = document.createElement("canvas");
           const scale = Math.min(1, 1000 / img.width);
-          canvas.width = img.width * scale;
-          canvas.height = img.height * scale;
+          canvas.width = img.width * scale; canvas.height = img.height * scale;
           canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
           uploadedBase64 = canvas.toDataURL("image/jpeg", 0.78);
           $("photoPreview").src = uploadedBase64;
@@ -645,8 +808,7 @@
         title:$("adTitle").value.trim(), category:$("adCategory").value,
         price:Number($("adPrice").value || 0), condition:$("adCondition").value,
         locality:$("adLocality").value, description:$("adDesc").value.trim(),
-        imageUrl:$("adImgUrl").value.trim(),
-        imageBase64:uploadedBase64
+        imageUrl:$("adImgUrl").value.trim(), imageBase64:uploadedBase64
       };
 
       try {
@@ -655,18 +817,14 @@
           uploadedBase64 = "";
           $("photoPreview").classList.add("hidden");
           $("photoStatus").textContent = "Or paste an image URL below (optional)";
-          e.target.reset();
-          closeModal("sellModal");
+          e.target.reset(); closeModal("sellModal");
           notify("Ad Published!", `"${listing.title}" is now live in ${listing.locality}.`, true);
           loadListings();
-        } else {
-          notify("Upload Error", out.message || "Could not publish listing.");
-        }
+        } else notify("Upload Error", out.message || "Could not publish listing.");
       } catch(err){
         notify("Network Error", "Please try again.");
       } finally {
-        btn.disabled = false;
-        btn.textContent = "Publish Listing Live";
+        btn.disabled = false; btn.textContent = "Publish Listing Live";
       }
     }
 
@@ -694,8 +852,8 @@
       });
       if (out.status === "ok"){
         user = out.user; localStorage.setItem("ok_ngp_user", JSON.stringify(user));
-        $("rgMsg").textContent = "";
-        closeModal("authModal"); updateAuthUI(); notify("Welcome to OrangeKart!", `Signed in from ${user.locality}.`);
+        $("rgMsg").textContent = ""; closeModal("authModal"); updateAuthUI();
+        notify("Welcome to OrangeKart!", `Signed in from ${user.locality}.`);
       } else $("rgMsg").textContent = out.message || "Failed";
     }
     async function doLogin(e){
@@ -704,8 +862,8 @@
       const out = await postApi({ action:"login", email:$("liEmail").value.trim(), password:$("liPass").value });
       if (out.status === "ok"){
         user = out.user; localStorage.setItem("ok_ngp_user", JSON.stringify(user));
-        $("liMsg").textContent = "";
-        closeModal("authModal"); updateAuthUI(); notify("Welcome Back!", `Logged in as ${user.name}.`);
+        $("liMsg").textContent = ""; closeModal("authModal"); updateAuthUI();
+        notify("Welcome Back!", `Logged in as ${user.name}.`);
       } else $("liMsg").textContent = out.message || "Failed";
     }
     function logout(){ localStorage.removeItem("ok_ngp_user"); user = null; updateAuthUI(); openCategory("All"); }
